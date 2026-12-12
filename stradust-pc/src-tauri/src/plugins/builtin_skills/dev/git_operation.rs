@@ -122,6 +122,11 @@ impl ToolPlugin for GitOperationPlugin {
             }
         };
 
+        // 注入 -C <repo_path>，确保操作作用于目标仓库
+        if !repo_path.is_empty() && repo_path != "." {
+            git_args.splice(0..0, ["-C".to_string(), repo_path.clone()]);
+        }
+
         // 执行 git 命令
         let result = CliExecutor::safe_exec("git", &git_args);
 

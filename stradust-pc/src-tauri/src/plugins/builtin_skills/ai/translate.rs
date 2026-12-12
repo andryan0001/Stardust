@@ -2,36 +2,14 @@
 // 使用 MyMemory Translation API（每天 1000 次免费，无需 API Key）
 
 use async_trait::async_trait;
+use std::time::Duration;
 use crate::models::chat::ToolDefinition;
 use crate::plugins::plugin_trait::{PluginContext, PluginResult, ToolPlugin};
-use crate::agents::cli_executor::CliExecutor;
 
 pub struct TranslatePlugin { enabled: bool }
 
 impl TranslatePlugin {
     pub fn new() -> Self { TranslatePlugin { enabled: true } }
-
-    /// 对文本进行 URL 编码
-    fn url_encode(text: &str) -> String {
-        let ps_cmd = format!(
-            "[uri]::EscapeDataString('{}')",
-            text.replace('\'', "''")
-        );
-        let args: Vec<String> = vec!["-c".to_string(), ps_cmd];
-        match CliExecutor::safe_exec("powershell", &args) {
-            result if result.success => result.stdout.trim().to_string(),
-            _ => {
-                text
-                    .replace(' ', "+")
-                    .replace('%', "%25")
-                    .replace('#', "%23")
-                    .replace('&', "%26")
-                    .replace('=', "%3D")
-                    .replace('?', "%3F")
-                    .to_string()
-            }
-        }
-    }
 
     /// 简单的语言检测（基于字符范围启发式）
     fn detect_language(text: &str) -> &'static str {
@@ -68,37 +46,33 @@ impl TranslatePlugin {
     }
 
     /// 调用 MyMemory Translation API 执行翻译
-    fn call_mymemory(text: &str, source_lang: &str, target_lang: &str) -> Result<(String, String), String> {
-        // MyMemory API 使用 | 分隔源语言和目标语言
+    async fn call_mymemory(text: &str, source_lang: &str, target_lang: &str) -> Result<(String, String), String> {
         let lang_pair = format!("{}|{}", source_lang, target_lang);
-        let encoded_text = Self::url_encode(text);
+        let encoded_text = crate::utils::helpers::percent_encode_utf8(text);
 
         let api_url = format!(
             "https://api.mymemory.translated.net/get?q={}&langpair={}",
-            encoded_text, lang_pair
+            encoded_text,
+            crate::utils::helpers::percent_encode_utf8(&lang_pair)
         );
 
-        let ps_script = format!(
-            "try {{ $r = Invoke-RestMethod -Uri '{}' -TimeoutSec 15 -ErrorAction Stop; $r | ConvertTo-Json -Depth 3 }} catch {{ Write-Output \"ERROR: $($_.Exception.Message)\" }}",
-            api_url
-        );
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|e| format!("HTTP客户端构建失败: {}", e))?;
 
-        let result = CliExecutor::safe_exec("powershell", &vec!["-c".to_string(), ps_script]);
+        let resp = client
+            .get(&api_url)
+            .send()
+            .await
+            .map_err(|e| format!("API请求失败: {}", e))?;
 
-        if !result.success || result.stdout.starts_with("ERROR:") {
-            let err_msg = if result.stdout.starts_with("ERROR:") {
-                result.stdout.trim_start_matches("ERROR: ").trim()
-            } else if !result.stderr.is_empty() {
-                result.stderr.trim()
-            } else {
-                "网络请求失败"
-            };
-            return Err(format!("API请求失败: {}", err_msg));
+        if !resp.status().is_success() {
+            return Err(format!("API请求失败: HTTP {}", resp.status()));
         }
 
-        // 解析 MyMemory 返回的 JSON
-        let json_str = result.stdout.trim();
-        let data: serde_json::Value = serde_json::from_str(json_str)
+        let json_str = resp.text().await.map_err(|e| format!("读取响应失败: {}", e))?;
+        let data: serde_json::Value = serde_json::from_str(json_str.trim())
             .map_err(|e| format!("JSON解析失败: {} (原始响应: {})", e, &json_str.chars().take(300).collect::<String>()))?;
 
         // 检查响应状态
@@ -207,7 +181,7 @@ impl ToolPlugin for TranslatePlugin {
         };
 
         // 调用 MyMemory API 进行翻译
-        match Self::call_mymemory(text, effective_source, target_lang) {
+        match Self::call_mymemory(text, effective_source, target_lang).await {
             Ok((translated, detected)) => {
                 let duration_ms = start_time.elapsed()
                     .map_or(0, |d| d.as_millis() as u64);

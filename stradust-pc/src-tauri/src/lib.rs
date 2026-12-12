@@ -56,23 +56,68 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         // 注册 live2d:// 自定义协议，用于加载本地 Live2D 模型文件（必须在 setup 之前）
         .register_asynchronous_uri_scheme_protocol("live2d", move |_app, request, responder| {
+            let respond_status = |status: u16| -> http::Response<std::borrow::Cow<'static, [u8]>> {
+                http::Response::builder()
+                    .status(status)
+                    .body(std::borrow::Cow::Borrowed(&[]))
+                    .unwrap()
+            };
+
             let uri_str = request.uri().to_string();
-            let path = uri_str.strip_prefix("live2d://").unwrap_or(&uri_str);
-            // 安全：只允许访问 F:\stradust\vtuber 目录下的文件
-            let base_dir = std::path::PathBuf::from(r"F:\stradust\vtuber");
-            let full_path = base_dir.join(path.replace('/', "\\").trim_start_matches('\\'));
-            // 路径遍历防护
-            if !full_path.starts_with(&base_dir) {
-                let resp = http::Response::builder()
-                    .status(403)
-                    .body(std::borrow::Cow::Borrowed::<[u8]>(&[]))
-                    .unwrap();
-                let _ = responder.respond(resp);
+            let raw_rel = uri_str
+                .strip_prefix("live2d://")
+                .unwrap_or(&uri_str)
+                .strip_prefix("localhost/")
+                .unwrap_or_else(|| uri_str.strip_prefix("live2d://").unwrap_or(&uri_str))
+                .split('?')
+                .next()
+                .unwrap_or("");
+            let decoded_rel = helpers::percent_decode_utf8(raw_rel);
+
+            // 解析基目录：优先环境变量 STRADUST_LIVE2D_DIR，其次应用数据目录 models/，最后兼容旧路径
+            let base_dir = std::env::var_os("STRADUST_LIVE2D_DIR")
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.exists())
+                .unwrap_or_else(|| {
+                    let app_models = helpers::get_app_data_dir().join("models");
+                    if app_models.exists() {
+                        app_models
+                    } else {
+                        let legacy = std::path::PathBuf::from(r"F:\stradust\vtuber");
+                        if legacy.exists() { legacy } else { app_models }
+                    }
+                });
+
+            let Ok(canon_base) = std::fs::canonicalize(&base_dir) else {
+                let _ = responder.respond(respond_status(404));
+                return;
+            };
+
+            let mut candidate = canon_base.clone();
+            for segment in decoded_rel.replace('\\', "/").split('/') {
+                let seg = segment.trim();
+                if seg.is_empty() || seg == "." {
+                    continue;
+                }
+                if seg == ".." || seg.contains(':') {
+                    let _ = responder.respond(respond_status(403));
+                    return;
+                }
+                candidate.push(seg);
+            }
+
+            let Ok(canon_file) = std::fs::canonicalize(&candidate) else {
+                let _ = responder.respond(respond_status(404));
+                return;
+            };
+            if !canon_file.starts_with(&canon_base) || !canon_file.is_file() {
+                let _ = responder.respond(respond_status(403));
                 return;
             }
-            match std::fs::read(&full_path) {
+
+            match std::fs::read(&canon_file) {
                 Ok(data) => {
-                    let mime = helpers::mime_guess_from_path(&full_path);
+                    let mime = helpers::mime_guess_from_path(&canon_file);
                     let resp = http::Response::builder()
                         .status(200)
                         .header("Content-Type", mime)
@@ -81,11 +126,7 @@ pub fn run() {
                     let _ = responder.respond(resp);
                 }
                 Err(_) => {
-                    let resp = http::Response::builder()
-                        .status(404)
-                        .body(std::borrow::Cow::Borrowed::<[u8]>(&[]))
-                        .unwrap();
-                    let _ = responder.respond(resp);
+                    let _ = responder.respond(respond_status(404));
                 }
             }
         })
@@ -228,6 +269,7 @@ pub fn run() {
             commands::system::get_app_version,
             // Agent 智能体
             commands::agent::list_agent_skills,
+            commands::agent::toggle_agent_skill,
             commands::agent::get_skill_definitions_by_category,
             commands::agent::agent_chat,
             commands::agent::create_agent_session,

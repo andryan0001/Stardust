@@ -12,14 +12,16 @@ import { isTauri } from "@/lib/tauri";
 import { useEmotionDriver } from "@/hooks/useEmotionDriver";
 import { ToolConfirmDialog } from "@/components/chat/ToolConfirmDialog";
 
-const DEFAULT_LIVE2D_MODEL = "F:\\stradust\\vtuber\\小恶魔.model3.json";
+const DEFAULT_LIVE2D_MODEL =
+  (import.meta.env.VITE_DEFAULT_LIVE2D_MODEL as string | undefined)?.trim() ?? "";
 
 /** 将本地模型路径转为 live2d:// 协议 URL（仅 Tauri 环境） */
 function toLive2dUrl(raw: string | undefined): string {
-  if (!raw || raw.trim().length === 0) raw = DEFAULT_LIVE2D_MODEL;
-  if (!isTauri()) return raw;
-  const name = raw.replace(/\\/g, "/").split("/").pop() || raw;
-  return `live2d://${name}`;
+  const trimmed = raw?.trim() || DEFAULT_LIVE2D_MODEL;
+  if (!trimmed) return "";
+  if (!isTauri()) return trimmed;
+  const name = trimmed.replace(/\\/g, "/").split("/").pop() || trimmed;
+  return `live2d://${encodeURIComponent(name)}`;
 }
 
 /**
@@ -28,8 +30,11 @@ function toLive2dUrl(raw: string | undefined): string {
  * claudia_expr.model3.json → /models/zones_claudia.json
  * 文件不存在时 loadZones 会静默返回 null（点击交互自动关闭，不影响渲染）
  */
-function zonesUrlFor(raw: string | undefined): string {
-  const name = (raw || DEFAULT_LIVE2D_MODEL).replace(/\\/g, "/").split("/").pop() || "";
+function zonesUrlFor(raw: string | undefined): string | undefined {
+  const effective = raw?.trim() || DEFAULT_LIVE2D_MODEL;
+  if (!effective) return undefined;
+  const name = effective.replace(/\\/g, "/").split("/").pop() || "";
+  if (!name) return undefined;
   const key = name
     .replace(/\.model3\.json$/i, "")
     .replace(/[_-](expr|v\d+|pkg).*$/i, "")

@@ -92,8 +92,9 @@ build_log.txt
 *.onnx
 *.bin
 !stradust-pc/node_modules/**/*.bin
-models/
-android/app/src/main/assets/models/bge-*/
+# Ignore local downloaded ML model assets without hiding source models/ packages
+/android/app/src/main/assets/models/
+/_models/
 stradust-pc/data/
 
 # 本地工作区：Assistant 的工作记忆、临时探针脚本、调试截图。

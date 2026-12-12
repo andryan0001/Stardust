@@ -75,7 +75,7 @@ pub struct AppState {
     /// 迁移服务
     pub migration_service: MigrationService,
     /// 插件注册中心
-    pub plugin_registry: PluginRegistry,
+    pub plugin_registry: Arc<PluginRegistry>,
     /// Tauri应用句柄
     pub app_handle: tauri::AppHandle,
 }
@@ -92,7 +92,7 @@ impl AppState {
         );
 
         // 初始化插件注册中心并注册所有插件
-        let plugin_registry = PluginRegistry::new();
+        let plugin_registry = Arc::new(PluginRegistry::new());
         plugin_registry.register(Box::new(crate::plugins::alarm_plugin::AlarmPlugin::new()));
         plugin_registry.register(Box::new(crate::plugins::schedule_plugin::SchedulePlugin::new()));
         plugin_registry.register(Box::new(crate::plugins::web_search_plugin::WebSearchPlugin::new()));

@@ -15,8 +15,9 @@ import { X, Minus, MessageCircle, Monitor, Box } from "lucide-react";
 import { getRenderConfig } from "@/lib/pixelpet/types";
 import type { PetMode } from "@/lib/pixelpet/types";
 
-/** 默认 Live2D 模型路径（原始文件路径） */
-const DEFAULT_MODEL_PATH = "F:\\stradust\\vtuber\\小恶魔.model3.json";
+/** 默认 Live2D 模型路径（从环境变量配置，避免硬编码本机路径） */
+const DEFAULT_MODEL_PATH =
+  (import.meta.env.VITE_DEFAULT_LIVE2D_MODEL as string | undefined)?.trim() ?? "";
 
 /**
  * 将本地文件路径转换为 WebView 可访问的 URL
@@ -25,6 +26,7 @@ const DEFAULT_MODEL_PATH = "F:\\stradust\\vtuber\\小恶魔.model3.json";
  * - 浏览器环境：返回原始路径（用于后续加载失败提示，浏览器无法直接访问本地文件）
  */
 async function toModelUrl(rawPath: string): Promise<string> {
+  if (!rawPath.trim()) return "";
   if (!isTauri()) return rawPath;
   try {
     const { convertFileSrc } = await import("@tauri-apps/api/core");

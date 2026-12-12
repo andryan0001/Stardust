@@ -16,3 +16,4 @@ pub mod capsule_repo;
 pub mod album_repo;
 pub mod rag_repo;
 pub mod pixelpet_repo;
+pub mod agent_repo;

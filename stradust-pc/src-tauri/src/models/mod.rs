@@ -1,0 +1,16 @@
+pub mod achievement;
+pub mod agent;
+pub mod album;
+pub mod calendar;
+pub mod capsule;
+pub mod chat;
+pub mod diary;
+pub mod emotion;
+pub mod group_chat;
+pub mod memory;
+pub mod moments;
+pub mod persona;
+pub mod pixelpet;
+pub mod settings;
+pub mod sticker;
+pub mod virtual_world;

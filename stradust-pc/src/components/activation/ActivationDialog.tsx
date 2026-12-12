@@ -10,7 +10,9 @@ import { Lock, Sparkles, Crown, ArrowRight, Copy, Check } from "lucide-react";
  * Step 2: 高级功能 → 输入密钥 "1314520" 解锁入场动画、雨滴效果等
  */
 
-const FIRST_PASSPHRASE = "时光机大人宇宙无敌超级厉害";
+const FIRST_PASSPHRASE =
+  (import.meta.env.VITE_FIRST_PASSPHRASE as string | undefined)?.trim() ||
+  "时光机大人宇宙无敌超级厉害";
 
 type Step = "first" | "premium";
 

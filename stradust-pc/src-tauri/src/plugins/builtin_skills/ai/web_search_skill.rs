@@ -2,36 +2,14 @@
 // 使用 DuckDuckGo Instant Answer API（免费无需 API Key）
 
 use async_trait::async_trait;
+use std::time::{Duration, Instant};
 use crate::models::chat::ToolDefinition;
 use crate::plugins::plugin_trait::{PluginContext, PluginResult, ToolPlugin};
-use crate::agents::cli_executor::CliExecutor;
 
 pub struct WebSearchSkill { enabled: bool }
 
 impl WebSearchSkill {
     pub fn new() -> Self { WebSearchSkill { enabled: true } }
-
-    /// 对查询关键词进行 URL 编码（使用 PowerShell 的 [uri]::EscapeDataString）
-    fn url_encode(query: &str) -> String {
-        let ps_cmd = format!(
-            "[uri]::EscapeDataString('{}')",
-            query.replace('\'', "''")
-        );
-        match CliExecutor::safe_exec("powershell", &["-c", &ps_cmd]) {
-            result if result.success => result.stdout.trim().to_string(),
-            _ => {
-                // 降级：手动替换常见特殊字符
-                query
-                    .replace(' ', "+")
-                    .replace('%', "%25")
-                    .replace('#', "%23")
-                    .replace('&', "%26")
-                    .replace('=', "%3D")
-                    .replace('?', "%3F")
-                    .to_string()
-            }
-        }
-    }
 }
 
 #[async_trait]
@@ -67,47 +45,36 @@ impl ToolPlugin for WebSearchSkill {
 
         let engine = arguments["engine"].as_str().unwrap_or("bing");
         let count = arguments["count"].as_u64().unwrap_or(5).min(10).max(1);
-        let encoded_query = Self::url_encode(query);
+        let encoded_query = crate::utils::helpers::percent_encode_utf8(query);
 
         tracing::info!("[web_search] engine={}, query={}, count={}", engine, query, count);
 
-        // 使用 DuckDuckGo Instant Answer API（免费无限制）
-        // 通过 PowerShell Invoke-RestMethod 绕过 curl/wget 黑名单
         let api_url = format!(
             "https://api.duckduckgo.com/?q={}&format=json&no_html=1",
             encoded_query
         );
 
-        let ps_script = format!(
-            "try {{ $r = Invoke-RestMethod -Uri '{}' -TimeoutSec 15 -ErrorAction Stop; $r | ConvertTo-Json -Depth 5 }} catch {{ Write-Output \"ERROR: $($_.Exception.Message)\" }}",
-            api_url
-        );
+        let start = Instant::now();
+        let client = match reqwest::Client::builder().timeout(Duration::from_secs(15)).build() {
+            Ok(c) => c,
+            Err(e) => return PluginResult::err(format!("HTTP 客户端初始化失败: {}", e)),
+        };
 
-        let result = CliExecutor::safe_exec("powershell", &vec!["-c".to_string(), ps_script]);
-
-        if !result.success || result.stdout.starts_with("ERROR:") {
-            let err_msg = if result.stdout.starts_with("ERROR:") {
-                result.stdout.trim_start_matches("ERROR: ").trim()
-            } else if !result.stderr.is_empty() {
-                &result.stderr
-            } else {
-                "网络请求失败"
-            };
-            return PluginResult::err(format!(
-                "❌ 搜索请求失败：{}\n\n\
-                 可能的原因和解决方案：\n\
-                 1. 网络连接问题 — 请检查网络是否正常\n\
-                 2. DNS 解析失败 — 尝试更换 DNS 为 8.8.8.8\n\
-                 3. 防火墙拦截 — 请确保 PowerShell 可以访问外网\n\
-                 4. API 暂时不可用 — 请稍后重试\n\n\
-                 耗时: {}ms",
-                err_msg, result.duration_ms
-            ));
-        }
-
-        // 解析 DuckDuckGo 返回的 JSON
-        let json_str = result.stdout.trim();
-        let ddg_result: Result<serde_json::Value, _> = serde_json::from_str(json_str);
+        let json_str = match client.get(&api_url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                resp.text().await.unwrap_or_default()
+            }
+            Ok(resp) => {
+                let dur = start.elapsed().as_millis();
+                return PluginResult::err(format!("❌ 搜索请求失败: HTTP {} (耗时: {}ms)", resp.status(), dur));
+            }
+            Err(e) => {
+                let dur = start.elapsed().as_millis();
+                return PluginResult::err(format!("❌ 搜索请求失败：{} (耗时: {}ms)", e, dur));
+            }
+        };
+        let duration_ms = start.elapsed().as_millis();
+        let ddg_result: Result<serde_json::Value, _> = serde_json::from_str(json_str.trim());
 
         match ddg_result {
             Ok(data) => {
@@ -183,7 +150,7 @@ impl ToolPlugin for WebSearchSkill {
                     output.push_str("\n  未找到相关结果，请尝试更换搜索关键词。\n");
                 }
 
-                output.push_str(&format!("\n⏱ 耗时: {}ms\n", result.duration_ms));
+                output.push_str(&format!("\n⏱ 耗时: {}ms\n", duration_ms));
 
                 PluginResult::ok_with_data(
                     output,
@@ -191,7 +158,7 @@ impl ToolPlugin for WebSearchSkill {
                         "engine": "duckduckgo",
                         "query": query,
                         "results_count": results_count,
-                        "duration_ms": result.duration_ms,
+                        "duration_ms": duration_ms,
                         "has_abstract": data.get("AbstractText").and_then(|v| v.as_str()).map_or(false, |s| !s.is_empty())
                     })
                 )

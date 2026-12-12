@@ -829,11 +829,22 @@ export function stopRadio(): void {
 
 // ═══════════════════ 激活码 ═══════════════════
 
-const ACTIVATION_CODES: Record<string, string> = {
-  STARDUST2026: "pro",
-  "QIANWEN-FRIEND": "pro",
-  WELCOME: "basic",
-};
+function parseActivationCodes(): Record<string, string> {
+  const raw = (import.meta.env.VITE_ACTIVATION_CODES as string | undefined)?.trim();
+  if (raw) {
+    const map: Record<string, string> = {};
+    for (const pair of raw.split(",")) {
+      const [code, tier] = pair.split(":").map((s) => s.trim());
+      if (code) map[code.toUpperCase()] = tier || "pro";
+    }
+    return map;
+  }
+  return import.meta.env.DEV
+    ? { STARDUST2026: "pro", "QIANWEN-FRIEND": "pro", WELCOME: "basic" }
+    : {};
+}
+
+const ACTIVATION_CODES: Record<string, string> = parseActivationCodes();
 
 export async function activateCode(code: string): Promise<ActivationResult> {
   const normalized = code.trim().toUpperCase();

@@ -4,28 +4,31 @@ use crate::db::pixelpet_repo::PixelPetRepo;
 use crate::models::pixelpet::*;
 use crate::state::AppState;
 use crate::utils::helpers;
-use std::sync::Mutex;
+use base64::Engine;
 use tauri::State;
 
 /// 列出所有像素宠物
 #[tauri::command]
 pub async fn list_pixel_pets(state: State<'_, AppState>) -> Result<Vec<PixelPet>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::list_pets(&db).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::list_pets(&conn).map_err(|e| e.to_string())
 }
 
 /// 获取单个宠物详情
 #[tauri::command]
 pub async fn get_pixel_pet(state: State<'_, AppState>, id: String) -> Result<Option<PixelPet>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::get_pet(&db, &id).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::get_pet(&conn, &id).map_err(|e| e.to_string())
 }
 
 /// 获取当前活跃的宠物
 #[tauri::command]
 pub async fn get_active_pixel_pet(state: State<'_, AppState>) -> Result<Option<PixelPet>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::get_active_pet(&db).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::get_active_pet(&conn).map_err(|e| e.to_string())
 }
 
 /// 创建新宠物
@@ -52,7 +55,8 @@ pub async fn create_pixel_pet(
         updated_at: now,
     };
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::insert_pet(&db, &pet).map_err(|e| e.to_string())?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::insert_pet(&conn, &pet).map_err(|e| e.to_string())?;
     Ok(pet)
 }
 
@@ -65,21 +69,24 @@ pub async fn update_pixel_pet(
     let mut updated = pet.clone();
     updated.updated_at = chrono::Utc::now().timestamp();
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::update_pet(&db, &updated).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::update_pet(&conn, &updated).map_err(|e| e.to_string())
 }
 
 /// 设为活跃宠物
 #[tauri::command]
 pub async fn set_active_pixel_pet(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::set_active_pet(&db, &id).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::set_active_pet(&conn, &id).map_err(|e| e.to_string())
 }
 
 /// 删除宠物（级联删除动作和帧）
 #[tauri::command]
 pub async fn delete_pixel_pet(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::delete_pet(&db, &id).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::delete_pet(&conn, &id).map_err(|e| e.to_string())
 }
 
 // ═══════════════════════════════════════
@@ -93,11 +100,12 @@ pub async fn list_pet_actions(
     pet_id: String,
 ) -> Result<Vec<PetAction>, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let actions = PixelPetRepo::list_actions(&db, &pet_id).map_err(|e| e.to_string())?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let actions = PixelPetRepo::list_actions(&conn, &pet_id).map_err(|e| e.to_string())?;
     // 为每个动作加载帧数据
     let mut result = Vec::new();
     for action in actions {
-        let frames = PixelPetRepo::list_frames(&db, &action.id).map_err(|e| e.to_string())?;
+        let frames = PixelPetRepo::list_frames(&conn, &action.id).map_err(|e| e.to_string())?;
         result.push(PetAction { frames, ..action });
     }
     Ok(result)
@@ -123,6 +131,7 @@ pub async fn create_pet_action(
         trigger_events: req.trigger_events.map(|v| serde_json::to_string(&v).unwrap_or_default()),
         sort_order: 0,
         created_at: chrono::Utc::now().timestamp(),
+        frames: Vec::new(),
     };
 
     // 创建帧占位记录
@@ -140,9 +149,10 @@ pub async fn create_pet_action(
         .collect();
 
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::insert_action(&db, &action).map_err(|e| e.to_string())?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::insert_action(&conn, &action).map_err(|e| e.to_string())?;
     for frame in &frames {
-        PixelPetRepo::insert_frame(&db, frame).map_err(|e| e.to_string())?;
+        PixelPetRepo::insert_frame(&conn, frame).map_err(|e| e.to_string())?;
     }
 
     Ok(PetAction { frames, ..action })
@@ -155,14 +165,16 @@ pub async fn update_pet_action(
     action: PetAction,
 ) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::update_action(&db, &action).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::update_action(&conn, &action).map_err(|e| e.to_string())
 }
 
 /// 删除动作（级联删除帧）
 #[tauri::command]
 pub async fn delete_pet_action(state: State<'_, AppState>, id: String) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::delete_action(&db, &id).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::delete_action(&conn, &id).map_err(|e| e.to_string())
 }
 
 // ═══════════════════════════════════════
@@ -178,7 +190,8 @@ pub async fn update_frame_status(
     image_path: Option<String>,
 ) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::update_frame_status(&db, &frame_id, &status, image_path.as_deref())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::update_frame_status(&conn, &frame_id, &status, image_path.as_deref())
         .map_err(|e| e.to_string())
 }
 
@@ -190,7 +203,8 @@ pub async fn update_frame_status(
 #[tauri::command]
 pub async fn get_pixel_gen_config(state: State<'_, AppState>) -> Result<PixelGenConfig, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    PixelPetRepo::get_gen_config(&db).map_err(|e| e.to_string())
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    PixelPetRepo::get_gen_config(&conn).map_err(|e| e.to_string())
 }
 
 /// 更新图片生成配置
@@ -200,7 +214,8 @@ pub async fn update_pixel_gen_config(
     req: UpdateGenConfigRequest,
 ) -> Result<PixelGenConfig, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    let existing = PixelPetRepo::get_gen_config(&db).map_err(|e| e.to_string())?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let existing = PixelPetRepo::get_gen_config(&conn).map_err(|e| e.to_string())?;
 
     let config = PixelGenConfig {
         provider: req.provider.unwrap_or(existing.provider),
@@ -214,7 +229,7 @@ pub async fn update_pixel_gen_config(
         batch_size: req.batch_size.unwrap_or(existing.batch_size),
     };
 
-    PixelPetRepo::upsert_gen_config(&db, &config).map_err(|e| e.to_string())?;
+    PixelPetRepo::upsert_gen_config(&conn, &config).map_err(|e| e.to_string())?;
     Ok(config)
 }
 
@@ -233,7 +248,8 @@ pub async fn save_generated_frame(
     prompt: String,
 ) -> Result<String, String> {
     // 解码 base64 图片数据
-    let image_bytes = base64::decode(&frame_data)
+    let image_bytes = base64::engine::general_purpose::STANDARD
+        .decode(&frame_data)
         .map_err(|e| format!("base64 decode error: {}", e))?;
 
     // 构建保存路径: pixel_pets/{pet_id}/{action_id}/frame_{index:02}.png
@@ -241,8 +257,6 @@ pub async fn save_generated_frame(
         .join(&pet_id)
         .join(&action_id);
 
-    // 确保目录存在 (使用项目统一的 get_app_data_dir)
-    let db = state.db.lock().map_err(|e| e.to_string())?;
     let app_dir = crate::utils::helpers::get_app_data_dir();
     let full_dir = app_dir.join(&dir_path);
     std::fs::create_dir_all(&full_dir)
@@ -257,10 +271,11 @@ pub async fn save_generated_frame(
 
     // 更新数据库帧记录状态
     let path_str = file_path.to_string_lossy().to_string();
-    // 查找该 action+index 对应的帧ID
-    let frames = PixelPetRepo::list_frames(&db, &action_id).map_err(|e| e.to_string())?;
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let frames = PixelPetRepo::list_frames(&conn, &action_id).map_err(|e| e.to_string())?;
     if let Some(frame) = frames.iter().find(|f| f.frame_index == frame_index) {
-        PixelPetRepo::update_frame_status(&db, &frame.id, "ready", Some(&path_str))
+        PixelPetRepo::update_frame_status(&conn, &frame.id, "ready", Some(&path_str))
             .map_err(|e| e.to_string())?;
     }
 
@@ -273,8 +288,11 @@ pub async fn test_pixel_gen_api(
     state: State<'_, AppState>,
     prompt: String,
 ) -> Result<String, String> {
-    let db = state.db.lock().map_err(|e| e.to_string())?;
-    let config = PixelPetRepo::get_gen_config(&db).map_err(|e| e.to_string())?;
+    let config = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
+        PixelPetRepo::get_gen_config(&conn).map_err(|e| e.to_string())?
+    };
 
     if config.api_url.is_none() || config.api_url.as_deref() == Some("") {
         return Err("API URL 未配置".into());
@@ -290,13 +308,17 @@ pub async fn test_pixel_gen_api(
     match config.provider.as_str() {
         "openai" => {
             let client = reqwest::Client::new();
+            let payload = serde_json::json!({
+                "model": config.model.unwrap_or_else(|| "dall-e-3".into()),
+                "prompt": prompt,
+                "n": 1,
+                "size": "256x256",
+                "response_format": "b64_json"
+            });
             let resp = client
                 .post(&url)
-                .header("Content-Type", "application/json")
                 .header("Authorization", format!("Bearer {}", key))
-                .body(format!(r#"{{"model":"{}","prompt":"{}","n":1,"size":"256x256","response_format":"b64_json"}}",
-                    config.model.unwrap_or_else(|| "dall-e-3".into()),
-                    prompt))
+                .json(&payload)
                 .send()
                 .await
                 .map_err(|e| format!("请求失败: {}", e))?;
@@ -313,11 +335,16 @@ pub async fn test_pixel_gen_api(
             // SD WebUI 兼容测试
             let client = reqwest::Client::new();
             let test_url = format!("{}/sdapi/v1/txt2img", url.trim_end_matches('/'));
+            let payload = serde_json::json!({
+                "prompt": prompt,
+                "width": 64,
+                "height": 64,
+                "steps": 1
+            });
             let resp = client
                 .post(&test_url)
-                .header("Content-Type", "application/json")
                 .header("Authorization", format!("Bearer {}", key))
-                .body(format!(r#"{{"prompt":"{}","width":64,"height":64,"steps":1}}"#, prompt))
+                .json(&payload)
                 .send()
                 .await
                 .map_err(|e| format!("请求失败: {}", e))?;

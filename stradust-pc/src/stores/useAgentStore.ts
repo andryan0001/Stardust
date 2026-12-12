@@ -175,8 +175,13 @@ export const useAgentStore = create<AgentState>()(
       },
 
       sendMessage: async (message) => {
-        const state = get();
-        if (state.isStreaming || !message.trim()) return;
+        if (get().isStreaming || !message.trim()) return;
+
+        // 若尚无当前会话，自动创建一个会话以免消息丢失
+        if (!get().currentSessionId) {
+          const cat = get().activeCategory;
+          await get().createSession("新对话", cat === "all" ? "ai_assistant" : cat);
+        }
 
         set({ isStreaming: true, streamingContent: "", currentToolCalls: [] });
 
@@ -202,10 +207,11 @@ export const useAgentStore = create<AgentState>()(
           return;
         }
 
+        let unlisten: (() => void) | undefined;
         try {
           // 监听流式事件
           const { listen } = await import("@tauri-apps/api/event");
-          const unlisten = await listen<unknown>("agent-stream", (event) => {
+          unlisten = await listen<unknown>("agent-stream", (event) => {
             const payload = event.payload as Record<string, unknown>;
             const eventType = payload.type as string;
 
@@ -258,15 +264,18 @@ export const useAgentStore = create<AgentState>()(
             }
           });
 
-          // 发送请求
+          // 发送请求（history 不重复包含刚追加的 userMsg）
+          const latest = get();
+          const sessionMsgs =
+            latest.sessions.find((s) => s.id === latest.currentSessionId)?.messages ?? [];
+          const historyMsgs = sessionMsgs.slice(0, -1);
+
           const { invoke } = await import("@tauri-apps/api/core");
           const response = await invoke<string>("agent_chat", {
-            sessionId: state.currentSessionId,
+            sessionId: latest.currentSessionId,
             message,
-            category: state.activeCategory,
-            history:
-              state.sessions.find((s) => s.id === state.currentSessionId)
-                ?.messages ?? [],
+            category: latest.activeCategory,
+            history: historyMsgs,
           });
 
           // 如果有流式内容，使用它；否则使用最终响应
@@ -283,8 +292,6 @@ export const useAgentStore = create<AgentState>()(
             timestamp: Date.now(),
           };
           get().addMessage(assistantMsg);
-
-          unlisten();
         } catch (e) {
           console.error("[Agent] 发送消息失败:", e);
           const errorMsg: AgentMessage = {
@@ -295,6 +302,7 @@ export const useAgentStore = create<AgentState>()(
           };
           get().addMessage(errorMsg);
         } finally {
+          unlisten?.();
           get().finishStream();
         }
       },

@@ -42,7 +42,7 @@ impl SearchService {
 
         let url = format!("{}/search?q={}&format=json&limit={}",
             searxng_url,
-            urlencoding::encode(query),
+            crate::utils::helpers::percent_encode_utf8(query),
             num_results
         );
 
@@ -92,18 +92,5 @@ impl SearchService {
                 snippet: format!("关于「{}」的搜索结果（搜索服务未配置，返回模拟数据）", query),
             }
         ])
-    }
-}
-
-/// URL 编码（简化版）
-mod urlencoding {
-    pub fn encode(s: &str) -> String {
-        s.chars().map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '~' {
-                c.to_string()
-            } else {
-                format!("%{:02X}", c as u8)
-            }
-        }).collect()
     }
 }

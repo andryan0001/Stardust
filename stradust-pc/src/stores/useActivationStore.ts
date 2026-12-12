@@ -13,7 +13,9 @@ interface ActivationState {
   unlockPremium: (key: string) => boolean;
 }
 
-const PREMIUM_KEY = "1314520";
+const PREMIUM_KEY =
+  (import.meta.env.VITE_PREMIUM_KEY as string | undefined)?.trim() ||
+  (import.meta.env.DEV ? "1314520" : "");
 
 export const useActivationStore = create<ActivationState>()(
   persist(
@@ -24,7 +26,7 @@ export const useActivationStore = create<ActivationState>()(
       activateFirst: () => set({ isFirstActivated: true }),
 
       unlockPremium: (key: string) => {
-        if (key === PREMIUM_KEY) {
+        if (PREMIUM_KEY.length > 0 && key === PREMIUM_KEY) {
           set({ isPremiumUnlocked: true });
           return true;
         }

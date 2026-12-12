@@ -24,7 +24,7 @@ export function VirtualWorldPage() {
     if (!worldId || !isTauri()) return;
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("trigger_world_evolution", { worldId });
+      await invoke("run_world_tick", { worldId });
     } catch (error) {
       console.error("触发推演失败:", error);
     }

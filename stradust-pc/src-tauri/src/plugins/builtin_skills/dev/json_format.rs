@@ -84,12 +84,19 @@ fn run_with_stdin(program: &str, args: &[&str], input_data: &str) -> (bool, Stri
     let start = SystemTime::now()
         .duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
 
-    let result = Command::new(program)
-        .args(args)
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(0x08000000)
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+
+    let result = cmd
         .spawn()
         .and_then(|mut child| {
             use std::io::Write;

@@ -90,9 +90,9 @@ impl StatsService {
 
         let achievements = achievement_repo::list_achievements(&conn, persona_id)?;
 
-        // 检查每个成就的进度
+        // 检查每个成就的进度（复用已持有的 conn，避免重入锁死锁）
         for achievement in &achievements {
-            let progress = self.calculate_achievement_progress(db, persona_id, &achievement.achievement_type);
+            let progress = self.calculate_achievement_progress(&conn, persona_id, &achievement.achievement_type);
             if let Ok(p) = progress {
                 let _ = achievement_repo::update_achievement_progress(&conn, &achievement.id, p);
             }
@@ -102,9 +102,7 @@ impl StatsService {
     }
 
     /// 计算成就进度
-    fn calculate_achievement_progress(&self, db: &Database, persona_id: &str, achievement_type: &AchievementType) -> Result<f32, crate::db::database::DbError> {
-        let conn = db.conn.lock()
-            .map_err(|e| crate::db::database::DbError::ConnectionFailed(e.to_string()))?;
+    fn calculate_achievement_progress(&self, conn: &rusqlite::Connection, persona_id: &str, achievement_type: &AchievementType) -> Result<f32, crate::db::database::DbError> {
 
         match achievement_type {
             AchievementType::ChatCount => {

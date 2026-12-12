@@ -500,5 +500,19 @@ pub fn get_all_migrations() -> Vec<Migration> {
                 );
             "#,
         },
+        Migration {
+            version: 22,
+            name: "create_agent_sessions_table",
+            up_sql: r#"
+                CREATE TABLE IF NOT EXISTS agent_sessions (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    messages TEXT NOT NULL DEFAULT '[]',
+                    active_category TEXT NOT NULL DEFAULT 'ai_assistant',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+            "#,
+        },
     ]
 }

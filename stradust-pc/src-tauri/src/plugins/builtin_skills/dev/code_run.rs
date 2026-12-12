@@ -1,8 +1,10 @@
 // 代码执行技能 — 支持 Python/JavaScript/TypeScript/Shell/Ruby/Go
 
 use async_trait::async_trait;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::Stdio;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
 
 use crate::models::chat::ToolDefinition;
 use crate::agents::cli_executor::CliExecutor;
@@ -28,12 +30,17 @@ const DANGEROUS_PATTERNS: &[&str] = &[
     // Node.js 危险操作
     "require('child_process')", "fs.unlinkSync", "fs.rmSync", "fs.rmdirSync",
     "execSync(", "exec(", "spawn(",
+    // Shell 危险操作
+    "rm -rf", "mkfs", "dd if=", "chmod 777 /", ":(){", "> /dev/sd",
+    "/etc/passwd", "/etc/shadow", "shutdown", "reboot", "del /f", "rd /s",
+    "Remove-Item -Recurse",
 ];
 
 /// 检测代码是否包含危险操作
 fn is_dangerous_code(code: &str) -> Option<&'static str> {
+    let lower = code.to_lowercase();
     for pattern in DANGEROUS_PATTERNS {
-        if code.contains(pattern) {
+        if code.contains(pattern) || lower.contains(&pattern.to_lowercase()) {
             return Some(pattern);
         }
     }
@@ -81,10 +88,10 @@ impl ToolPlugin for CodeRunPlugin {
     async fn execute(&self, arguments: &serde_json::Value, _context: &PluginContext) -> PluginResult {
         let code = arguments["code"].as_str().unwrap_or("");
         let lang = arguments["language"].as_str().unwrap_or("python");
-        let timeout = arguments["timeout"].as_i64().unwrap_or(30);
-        let _stdin = arguments["stdin"].as_str().unwrap_or("");
+        let timeout_secs = arguments["timeout"].as_i64().unwrap_or(30).clamp(1, 120) as u64;
+        let stdin_data = arguments["stdin"].as_str().unwrap_or("");
 
-        tracing::info!("[code_run] language={}, code_len={}, timeout={}s", lang, code.len(), timeout);
+        tracing::info!("[code_run] language={}, code_len={}, timeout={}s", lang, code.len(), timeout_secs);
 
         // 参数校验
         if code.is_empty() {
@@ -101,6 +108,7 @@ impl ToolPlugin for CodeRunPlugin {
         }
 
         // 根据语言选择执行器并检查可用性
+        let mut temp_file_to_cleanup: Option<std::path::PathBuf> = None;
         let (program, args) = match lang {
             "python" => {
                 if !CliExecutor::check_available("python") && !CliExecutor::check_available("python3") {
@@ -154,8 +162,10 @@ impl ToolPlugin for CodeRunPlugin {
                     return PluginResult::err(format!("无法写入临时文件: {}", e));
                 }
                 tracing::info!("[code_run] Go 临时文件: {:?}", tmp_file);
+                let path_str = tmp_file.to_string_lossy().to_string();
+                temp_file_to_cleanup = Some(tmp_file);
                 ("go".to_string(), vec![
-                    "run".to_string(), tmp_file.to_string_lossy().to_string()
+                    "run".to_string(), path_str
                 ])
             }
             _ => {
@@ -166,13 +176,43 @@ impl ToolPlugin for CodeRunPlugin {
             }
         };
 
-        // 执行命令（带超时控制）
+        // 执行命令（异步 + 硬超时控制）
         let start = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
 
-        let result = Command::new(&program)
-            .args(&args)
-            .current_dir(std::env::temp_dir()) // 限制工作目录为临时目录，增强安全性
-            .output();
+        let mut cmd = Command::new(&program);
+        cmd.args(&args)
+            .current_dir(std::env::temp_dir())
+            .stdin(if stdin_data.is_empty() { Stdio::null() } else { Stdio::piped() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+
+        let result = match cmd.spawn() {
+            Ok(mut child) => {
+                if !stdin_data.is_empty() {
+                    if let Some(mut child_stdin) = child.stdin.take() {
+                        let _ = child_stdin.write_all(stdin_data.as_bytes()).await;
+                    }
+                }
+                match tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait_with_output()).await {
+                    Ok(res) => res,
+                    Err(_) => {
+                        if let Some(tmp) = temp_file_to_cleanup {
+                            let _ = std::fs::remove_file(tmp);
+                        }
+                        return PluginResult::err(format!(
+                            "执行超时（超过 {} 秒已终止）",
+                            timeout_secs
+                        ));
+                    }
+                }
+            }
+            Err(e) => Err(e),
+        };
+
+        if let Some(tmp) = temp_file_to_cleanup {
+            let _ = std::fs::remove_file(tmp);
+        }
 
         let end = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
         let duration_ms = end - start;
