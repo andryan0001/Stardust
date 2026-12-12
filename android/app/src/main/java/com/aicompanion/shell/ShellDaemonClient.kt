@@ -80,7 +80,7 @@ object ShellDaemonClient {
             }
             val out = output ?: return null
             val ins = input ?: return null
-            return try {
+            try {
                 val cmdBytes = command.toByteArray(Charsets.UTF_8)
                 out.writeInt(cmdBytes.size)
                 out.write(cmdBytes)
@@ -91,12 +91,11 @@ object ShellDaemonClient {
                 if (len <= 0 || len > 2 * 1024 * 1024) throw IllegalStateException("响应长度异常 $len")
                 val buf = ByteArray(len)
                 ins.readFully(buf)
-                String(buf, Charsets.UTF_8)
+                return String(buf, Charsets.UTF_8)
             } catch (e: Exception) {
                 AppLogger.w(TAG, "daemon exec 失败（第 ${attempt + 1} 次）: ${e.message}")
                 close()
-                // 第一次失败后重试一次（服务可能刚重启过）
-                if (attempt == 1) null else null
+                // 第一次失败后清理连接并进入下一次迭代重试
             }
         }
         return null

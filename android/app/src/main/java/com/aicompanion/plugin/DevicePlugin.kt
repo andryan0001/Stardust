@@ -81,7 +81,7 @@ class DevicePlugin(private val context: Context) : ToolPlugin {
                     "enum" to listOf(
                         "info", "settings_get", "settings_put", "settings_delete",
                         "tap", "tap_text", "long_press", "swipe", "text", "key",
-                        "screenshot", "app_list", "app_start", "app_stop", "app_clear",
+                        "screenshot", "ui_tree", "ocr", "app_list", "app_start", "app_stop", "app_clear",
                         "screen_state",
                     ),
                     "description" to "要执行的动作",

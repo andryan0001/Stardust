@@ -334,10 +334,10 @@
             android:turnScreenOn="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- 诊断用：把当前前台界面的 UI 树体检打到 logcat（不改变前台应用） -->
+        <!-- 诊断用：把当前前台界面的 UI 树体检打到 logcat（不改变前台应用，禁止外部应用调起） -->
         <service
             android:name=".screen.UiProbeService"
-            android:exported="true" />
+            android:exported="false" />
 
         <!-- 通知监听服务（主动互动引擎消费，需用户在设置→通知访问授权） -->
         <service

@@ -8,6 +8,7 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import android.app.Activity
+import com.aicompanion.BuildConfig
 import com.aicompanion.R
 
 class ActivationActivity : Activity() {
@@ -16,7 +17,6 @@ class ActivationActivity : Activity() {
         private const val PREFS_NAME = "app_prefs"
         private const val KEY_ACTIVATED = "is_activated"
         private const val KEY_ANNOUNCEMENT_SHOWN = "announcement_shown"
-        private const val SECRET_PHRASE = "时光机大人宇宙无敌超级厉害"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,6 +28,18 @@ class ActivationActivity : Activity() {
             return
         }
 
+        val expectedPhrase = BuildConfig.ACTIVATION_PHRASE
+        if (expectedPhrase.isBlank()) {
+            prefs.edit().putBoolean(KEY_ACTIVATED, true).apply()
+            if (!prefs.getBoolean(KEY_ANNOUNCEMENT_SHOWN, false)) {
+                setContentView(R.layout.activity_activation)
+                showAnnouncement()
+            } else {
+                startMain()
+            }
+            return
+        }
+
         setContentView(R.layout.activity_activation)
 
         val input = findViewById<EditText>(R.id.activationInput)
@@ -36,7 +48,7 @@ class ActivationActivity : Activity() {
 
         activateBtn.setOnClickListener {
             val text = input.text.toString().trim()
-            if (text == SECRET_PHRASE) {
+            if (text == expectedPhrase) {
                 prefs.edit().putBoolean(KEY_ACTIVATED, true).apply()
                 Toast.makeText(this, "激活成功！欢迎~", Toast.LENGTH_SHORT).show()
                 showAnnouncement()

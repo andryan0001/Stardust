@@ -64,18 +64,14 @@ class TtsManager(private val context: Context) {
         }
 
         if (mode == ENGINE_LOCAL || (mode == ENGINE_AUTO && !isCloudConfigured)) {
-            return TtsResult(null, null, true)
+            return TtsResult(null, null, false, "当前使用本地TTS模式，无云端音频文件输出")
         }
 
         return try {
             cloudSynthesize(text, overrideVoice)
         } catch (e: Exception) {
             AppLogger.e(TAG, "云端TTS失败，回退本地: ${e.message}")
-            if (mode == ENGINE_AUTO) {
-                TtsResult(null, null, true)
-            } else {
-                TtsResult(null, null, false, "云端TTS失败: ${e.message}")
-            }
+            TtsResult(null, null, false, "云端TTS失败: ${e.message}")
         }
     }
 
