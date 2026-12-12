@@ -39,11 +39,35 @@ android {
         def activationPhrase = project.findProperty("STARDUST_ACTIVATION_PHRASE") ?: System.getenv("STARDUST_ACTIVATION_PHRASE") ?: ""
         def escapedPhrase = activationPhrase.toString().replace("\\", "\\\\").replace("\"", "\\\"")
         buildConfigField "String", "ACTIVATION_PHRASE", "\"${escapedPhrase}\""
+
+        // 仅打包 arm64-v8a：匹配仓库内置的 jniLibs/arm64-v8a，大幅减小 APK 体积并避免 ABI 错配
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = project.findProperty("STARDUST_KEYSTORE_PATH") ?: System.getenv("STARDUST_KEYSTORE_PATH")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword (project.findProperty("STARDUST_KEYSTORE_PASSWORD") ?: System.getenv("STARDUST_KEYSTORE_PASSWORD") ?: "")
+                keyAlias (project.findProperty("STARDUST_KEY_ALIAS") ?: System.getenv("STARDUST_KEY_ALIAS") ?: "")
+                keyPassword (project.findProperty("STARDUST_KEY_PASSWORD") ?: System.getenv("STARDUST_KEY_PASSWORD") ?: "")
+                enableV1Signing true
+                enableV2Signing true
+            }
+        }
     }
 
     buildTypes {
         release {
+            def releaseSigning = signingConfigs.release
+            if (releaseSigning.storeFile != null && releaseSigning.storeFile.exists()) {
+                signingConfig releaseSigning
+            }
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
@@ -74,7 +98,7 @@ android {
     }
 
     androidResources {
-        noCompress 'moc3', 'moc', 'tflite', 'onnx'
+        noCompress 'moc3', 'moc', 'tflite', 'onnx', 'ort', 'bin'
     }
 
     packaging {
