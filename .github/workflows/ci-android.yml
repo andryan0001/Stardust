@@ -60,7 +60,8 @@ jobs:
           STARDUST_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           STARDUST_ACTIVATION_PHRASE: ${{ secrets.STARDUST_ACTIVATION_PHRASE }}
         run: |
-          gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
+          gradle testDebugUnitTest --no-daemon --stacktrace
+          gradle assembleRelease --no-daemon --stacktrace
 
       - name: Run unit tests and build debug APK (fork PR fallback)
         if: steps.signing.outputs.has_signing != 'true'
