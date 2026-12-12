@@ -26,7 +26,7 @@ import urllib.request
 import urllib.error
 
 
-EMOTION_DIR = os.path.join(os.path.dirname(os.pathfile__), "emotion")
+EMOTION_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "emotion")
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "android", "app", "src", "main", "assets", "builtin_stickers")
 
 
