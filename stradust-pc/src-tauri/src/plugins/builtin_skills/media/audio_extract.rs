@@ -187,7 +187,7 @@ impl ToolPlugin for AudioExtractPlugin {
                 bitrate.unwrap_or(if matches!(fmt, "mp3") { "192k" } else { "自动" }),
                 size_display,
                 result.duration_ms,
-                if audio_info.is_empty() { "音频文件已生成。".to_string() } else { audio_info }
+                if audio_info.is_empty() { "音频文件已生成。" } else { audio_info.as_str() }
             ),
             serde_json::json!({
                 "status": "success",

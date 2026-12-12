@@ -186,7 +186,7 @@ impl ToolPlugin for VideoTrimPlugin {
                 codec,
                 if let Some(res) = resolution { format!("，分辨率：{}", res) } else { String::new() },
                 result.duration_ms,
-                if output_info.is_empty() { "输出文件已生成。".to_string() } else { output_info }
+                if output_info.is_empty() { "输出文件已生成。" } else { output_info.as_str() }
             ),
             serde_json::json!({
                 "status": "success",

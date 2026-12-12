@@ -59,7 +59,7 @@ pub fn run() {
             let respond_status = |status: u16| -> http::Response<std::borrow::Cow<'static, [u8]>> {
                 http::Response::builder()
                     .status(status)
-                    .body(std::borrow::Cow::Borrowed(&[]))
+                    .body(std::borrow::Cow::Borrowed(&[][..]))
                     .unwrap()
             };
 

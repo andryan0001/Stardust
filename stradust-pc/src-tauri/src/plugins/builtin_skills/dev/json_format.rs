@@ -132,7 +132,7 @@ impl JsonFormatPlugin {
             tracing::info!("[json_format] 使用 jq 执行 format");
             let r = run_with_stdin("jq", &["--indent", &indent.to_string(), "."], raw_input);
             if r.0 && !r.1.trim().is_empty() {
-                return ok_json("JSON 格式化完成", "jq", &r.1.trim(), r.3);
+                return ok_json("JSON 格式化完成", "jq", &r.1.trim(), r.3, None);
             }
         }
 
@@ -147,7 +147,7 @@ impl JsonFormatPlugin {
             tracing::info!("[json_format] 使用 python 执行 format");
             let r = run_with_stdin(prog, &["-c", &py_script], raw_input);
             if r.0 && !r.1.trim().is_empty() {
-                return ok_json("JSON 格式化完成", "python", &r.1.trim(), r.3);
+                return ok_json("JSON 格式化完成", "python", &r.1.trim(), r.3, None);
             }
         }
 
@@ -210,7 +210,7 @@ impl JsonFormatPlugin {
             let r = run_with_stdin("jq", &["-r", query], raw_input);
             if r.0 {
                 let display = if r.1.trim().is_empty() { "(无匹配结果)" } else { r.1.trim() };
-                return ok_json("JSON 查询完成", "jq", display, r.3);
+                return ok_json("JSON 查询完成", "jq", display, r.3, None);
             }
         }
 
@@ -232,7 +232,7 @@ impl JsonFormatPlugin {
         );
         let r = run_with_stdin(prog, &["-c", &py_script], raw_input);
         if r.0 {
-            return ok_json("JSON 查询完成", "python", &r.1.trim(), r.3);
+            return ok_json("JSON 查询完成", "python", &r.1.trim(), r.3, None);
         }
         PluginResult::err(format!("❌ JSON 查询失败\n表达式: {}\n错误: {}", query, r.2.trim()))
     }
@@ -247,7 +247,7 @@ impl JsonFormatPlugin {
             tracing::info!("[json_format] jq transform: {}", query);
             let r = run_with_stdin("jq", &[query], raw_input);
             if r.0 {
-                return ok_json("JSON 转换完成", "jq", &r.1.trim(), r.3);
+                return ok_json("JSON 转换完成", "jq", &r.1.trim(), r.3, None);
             }
             return PluginResult::err(format!("❌ JSON 转换失败\n错误: {}", r.2.trim()));
         }
@@ -262,7 +262,7 @@ impl JsonFormatPlugin {
             );
             let r = run_with_stdin(prog, &["-c", &py_script], raw_input);
             if r.0 {
-                return ok_json("JSON 转换完成", "python", &r.1.trim(), r.3);
+                return ok_json("JSON 转换完成", "python", &r.1.trim(), r.3, None);
             }
             return PluginResult::err(format!("❌ JSON 转换失败\n错误: {}", r.2.trim()));
         }
@@ -273,9 +273,9 @@ impl JsonFormatPlugin {
 
 /// 构建成功结果（统一格式）
 fn ok_json(title: &str, tool: &str, result: &str, duration_ms: u128, note: Option<&str>) -> PluginResult {
-    let note_str = note.map(|n| format!("（{} 不可用）", n)).unwrap_or_default();
+    let note_str = note.map(|n| format!("（{}）", n)).unwrap_or_default();
     PluginResult::ok_with_data(
-        format!("✅ {} [{}ms]\n工具: {}\n\n--- 结果 ---\n{}", title, duration_ms, tool, result),
+        format!("✅ {} [{}ms]\n工具: {}{}\n\n--- 结果 ---\n{}", title, duration_ms, tool, note_str, result),
         serde_json::json!({ "status": "success", "tool": tool, "result": result, "duration_ms": duration_ms })
     )
 }

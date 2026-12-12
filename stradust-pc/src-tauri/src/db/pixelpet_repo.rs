@@ -234,7 +234,7 @@ impl PixelPetRepo {
                 frame_count: row.get(6)?,
                 frame_duration: row.get(7)?,
                 loop_mode: row.get(8)?,
-                is_builtin: row::<_, i32>(9)? != 0,
+                is_builtin: row.get::<_, i32>(9)? != 0,
                 trigger_events: row.get(10)?,
                 sort_order: row.get(11)?,
                 created_at: row.get(12)?,
